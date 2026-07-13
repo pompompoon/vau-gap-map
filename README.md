@@ -6,7 +6,15 @@ Obsidian Vault をナレッジグラフに変換し、**媒介中心性・コミ
 「意味的には近いのに、ノート上ではまだつながっていない」ペアを盲点として検出し、
 そのギャップを埋めるための**研究質問**をローカル LLM で自動生成する。
 
-動作想定: Windows / 16GB RAM / Ollama（qwen2.5:7b + nomic-embed-text）
+動作想定: Windows / 16GB RAM / Ollama（qwen3.5:4b + nomic-embed-text）
+
+<img width="954" height="409" alt="image" src="https://github.com/user-attachments/assets/f96a0b55-376c-4814-9fa6-aa8b46699fff" />
+<img width="956" height="415" alt="image" src="https://github.com/user-attachments/assets/94c5c5a4-c209-4058-9cec-5db276fbb16f" />
+<img width="956" height="413" alt="image" src="https://github.com/user-attachments/assets/ef21f984-65e3-4abd-b717-4d059eca8599" />
+
+
+
+
 
 ## 何が分かるか
 

@@ -1,0 +1,6 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-dotenv>=1.0
+networkx>=3.1
+numpy>=1.26
+ollama>=0.3

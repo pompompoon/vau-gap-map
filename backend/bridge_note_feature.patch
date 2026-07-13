@@ -1,0 +1,176 @@
+--- /tmp/vgm_orig/vault-gap-map/backend/analyzer.py	2026-07-06 08:18:58.000000000 +0900
++++ /tmp/vgm/vault-gap-map/backend/analyzer.py	2026-07-10 17:19:05.753793731 +0900
+@@ -15,6 +15,7 @@
+ import json
+ import math
+ import os
++import re
+ 
+ import networkx as nx
+ import numpy as np
+@@ -370,3 +371,98 @@
+             results.append({"a": a, "b": b, "question": None,
+                             "error": f"{type(e).__name__}: {e}"})
+     return results
++
++
++# ---------------------------------------------------------------- つなぐノートの生成
++
++_BRIDGE_PROMPT = """あなたは知識ネットワークの編集者です。以下の2つのノートは、意味的には近いのに、まだリンクされていません。2つを橋渡しする新しいノート（つなぐノート）の題名と本文を書いてください。
++
++ノートA「{a}」:
++{a_excerpt}
++
++ノートB「{b}」:
++{b_excerpt}
++
++出力形式（厳守）:
++- 1行目: 題名。30字以内の「問い」または「主張」。「AとBについて」のような単なる並記や、# などの記号は禁止
++- 2行目: 空行
++- 3行目以降: 本文3〜6文。ノートAには [[{a}]]、ノートBには [[{b}]] という表記で必ず言及し、両者の緊張関係と、次に調べる・書くべきことを述べる
++前置きや解説は書かない。"""
++
++_FNAME_BAD_RE = re.compile(r'[\\/:*?"<>|\[\]#^]')
++
++
++def _safe_filename(title: str, limit: int = 60) -> str:
++    """題名を Windows/Obsidian で安全なファイル名に変換。"""
++    name = _FNAME_BAD_RE.sub("", title).strip().strip(".")
++    name = re.sub(r"\s+", " ", name)
++    return (name[:limit].strip() or "つなぐノート")
++
++
++def _bridge_fallback(a: str, b: str) -> tuple[str, str]:
++    title = f"{a} と {b} をつなぐ問い"
++    body = (f"[[{a}]] と [[{b}]] は意味的に近いのに、まだリンクされていない。\n\n"
++            "## 問い\n（ここに2つを橋渡しする問いを書く）\n\n## メモ\n- \n")
++    return title, body
++
++
++async def generate_bridge(a: str, b: str) -> tuple[str, str, bool]:
++    """つなぐノートの (題名, 本文, LLM使用フラグ) を返す。Ollama 不在時はテンプレート。"""
++    try:
++        import ollama
++        note_a = state.notes.get(a)
++        note_b = state.notes.get(b)
++        prompt = _BRIDGE_PROMPT.format(
++            a=a, a_excerpt=(note_a.excerpt[:400] if note_a else ""),
++            b=b, b_excerpt=(note_b.excerpt[:400] if note_b else ""),
++        )
++        client = ollama.AsyncClient(host=config.OLLAMA_BASE_URL)
++        res = await client.chat(
++            model=config.OLLAMA_CHAT_MODEL,
++            messages=[{"role": "user", "content": prompt}],
++            options={"num_ctx": config.OLLAMA_NUM_CTX,
++                     "num_predict": max(config.OLLAMA_NUM_PREDICT, 400),
++                     "temperature": 0.7},
++        )
++        text = config.strip_think(res["message"]["content"]).strip()
++        title, body = _parse_bridge_output(text)
++        if f"[[{a}]]" not in body:
++            body += f"\n\n- [[{a}]]"
++        if f"[[{b}]]" not in body:
++            body += f"\n- [[{b}]]"
++        return title, body, True
++    except Exception:
++        title, body = _bridge_fallback(a, b)
++        return title, body, False
++
++
++def _parse_bridge_output(text: str) -> tuple[str, str]:
++    """LLM 出力の最初の非空行を題名、残りを本文として取り出す。"""
++    lines = text.splitlines()
++    for idx, line in enumerate(lines):
++        s = line.strip()
++        if s:
++            title = s.lstrip("#").strip().strip('「」"\'')
++            body = "\n".join(lines[idx + 1:]).strip()
++            if not title:
++                break
++            return title, body
++    raise ValueError("LLM 出力から題名を取り出せませんでした")
++
++
++def save_bridge_note(title: str, body: str, a: str, b: str) -> str:
++    """Vault 直下に .md として保存し、ファイル名を返す（既存名は連番で回避）。"""
++    if not state.vault_path:
++        raise ValueError("Vault が読み込まれていません")
++    from datetime import date
++    fname = _safe_filename(title)
++    path = os.path.join(state.vault_path, f"{fname}.md")
++    n = 2
++    while os.path.exists(path):
++        path = os.path.join(state.vault_path, f"{fname} {n}.md")
++        n += 1
++    content = (f"---\ncreated: {date.today().isoformat()}\ntype: bridge\n---\n\n"
++               f"{body}\n")
++    with open(path, "w", encoding="utf-8") as f:
++        f.write(content)
++    return os.path.basename(path)
+--- /tmp/vgm_orig/vault-gap-map/backend/main.py	2026-07-06 08:19:14.000000000 +0900
++++ /tmp/vgm/vault-gap-map/backend/main.py	2026-07-10 17:19:05.754793731 +0900
+@@ -31,6 +31,11 @@
+     pairs: list[tuple[str, str]] = Field(..., min_length=1, max_length=10)
+ 
+ 
++class BridgeRequest(BaseModel):
++    a: str
++    b: str
++
++
+ @app.get("/")
+ async def index():
+     return FileResponse(os.path.join(_STATIC, "index.html"))
+@@ -100,3 +105,16 @@
+         raise HTTPException(400, "Vault が読み込まれていません")
+     results = await analyzer.generate_questions(req.pairs)
+     return {"results": results}
++
++
++@app.post("/api/bridge_note")
++async def bridge_note(req: BridgeRequest):
++    """ギャップペアから「つなぐノート」を生成して Vault に保存する。"""
++    if not analyzer.state.loaded:
++        raise HTTPException(400, "Vault が読み込まれていません")
++    title, body, used_llm = await analyzer.generate_bridge(req.a, req.b)
++    try:
++        fname = analyzer.save_bridge_note(title, body, req.a, req.b)
++    except Exception as e:
++        raise HTTPException(500, f"保存失敗: {type(e).__name__}: {e}")
++    return {"file": fname, "title": title, "llm": used_llm}
+--- /tmp/vgm_orig/vault-gap-map/backend/static/index.html	2026-07-06 08:21:28.000000000 +0900
++++ /tmp/vgm/vault-gap-map/backend/static/index.html	2026-07-10 17:19:21.978792469 +0900
+@@ -443,7 +443,7 @@
+         `<span class="bridge">- - - -</span>` +
+         `<span class="nm">${esc(g.b)}</span>${commChip(g.community_b)}</div>` +
+         `<div class="gmeta"><span>意味類似 ${(g.similarity * 100).toFixed(1)}%</span><span>${dist}</span><span>#${i + 1}</span></div>` +
+-        `<div class="actions"><button data-a="${esc(g.a)}" data-b="${esc(g.b)}" class="qbtn">この盲点への問いを生成</button></div>` +
++        `<div class="actions"><button data-a="${esc(g.a)}" data-b="${esc(g.b)}" class="qbtn">この盲点への問いを生成</button> <button data-a="${esc(g.a)}" data-b="${esc(g.b)}" class="bbtn">つなぐノートを作成</button></div>` +
+         `<div class="qslot"></div>`;
+     } else {
+       card.innerHTML =
+@@ -455,6 +455,24 @@
+     el.appendChild(card);
+   });
+   el.querySelectorAll('.qbtn').forEach(b => b.addEventListener('click', () => genQuestion(b)));
++  el.querySelectorAll('.bbtn').forEach(b => b.addEventListener('click', () => genBridge(b)));
++}
++
++async function genBridge(btn){
++  const a = btn.dataset.a, b = btn.dataset.b;
++  const slot = btn.closest('.gapcard').querySelector('.qslot');
++  btn.disabled = true;
++  slot.innerHTML = '<div class="q"><span class="spin"></span>つなぐノートを生成中…</div>';
++  try {
++    const r = await post('/api/bridge_note', {a, b});
++    slot.innerHTML = `<div class="q">Vault に保存しました: <b>${esc(r.file)}</b>` +
++      (r.llm ? '' : '（Ollama 未接続のためテンプレートで作成）') +
++      `<br>Obsidian で開いて肉付けし、「読み込んで分析」を再実行するとグラフに反映されます。</div>`;
++  } catch(e){
++    slot.innerHTML = `<div class="q err">生成失敗: ${esc(e.message)}</div>`;
++  } finally {
++    btn.disabled = false;
++  }
+ }
+ 
+ async function genQuestion(btn){

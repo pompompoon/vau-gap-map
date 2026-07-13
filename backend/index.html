@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>盲点マップ — Vault Gap Map</title>
+<style>
+:root{
+  --bg:#0B0F1A; --panel:#121829; --panel2:#0F1523; --line:#22304E;
+  --text:#E8EDF8; --muted:#8E97B3; --gap:#FF5D52; --amber:#F0B34A;
+  --mono:ui-monospace,'Cascadia Code','Consolas',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI','Hiragino Sans','Yu Gothic UI',system-ui,sans-serif;font-size:14px;height:100vh;display:flex;overflow:hidden}
+button{font-family:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:6px;padding:7px 14px;font-size:13px}
+button:hover{border-color:var(--amber)}
+button.primary{background:var(--amber);border-color:var(--amber);color:#1A1206;font-weight:700}
+button.primary:hover{filter:brightness(1.08)}
+button:disabled{opacity:.45;cursor:default}
+input[type=text]{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:8px 10px;font-size:13px;font-family:var(--mono)}
+input[type=text]:focus{outline:none;border-color:var(--amber)}
+
+/* ---- sidebar ---- */
+#side{width:264px;min-width:264px;background:var(--panel);border-right:1px solid var(--line);padding:18px 16px;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
+#brandEyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:var(--muted)}
+#brand{font-size:21px;font-weight:800;letter-spacing:-.01em}
+#brand .dot{color:var(--gap)}
+.sec{font-size:11px;color:var(--muted);letter-spacing:.12em;margin-top:4px}
+#stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stat b{display:block;font-family:var(--mono);font-size:19px;font-weight:600}
+.stat span{font-size:11px;color:var(--muted)}
+#legend{display:flex;flex-direction:column;gap:6px}
+.lg{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer;padding:2px 4px;border-radius:4px}
+.lg:hover{background:var(--panel2);color:var(--text)}
+.lg.dim{opacity:.35}
+.lg i{width:10px;height:10px;border-radius:50%;flex:none}
+.lg small{margin-left:auto;font-family:var(--mono)}
+#loadMsg{font-size:12px;color:var(--muted);line-height:1.6;word-break:break-all}
+#loadMsg.err{color:var(--gap)}
+
+/* ---- main ---- */
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);padding:0 14px;background:var(--panel2)}
+.tab{padding:12px 18px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;font-size:13.5px}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--text);border-bottom-color:var(--amber)}
+.panel{display:none;flex:1;min-height:0;position:relative}
+.panel.active{display:flex;flex-direction:column}
+
+/* graph */
+#graphBar{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+#graphBar label{display:flex;align-items:center;gap:6px;cursor:pointer}
+#cv{flex:1;display:block;cursor:grab}
+#tip{position:absolute;pointer-events:none;background:#1A2238;border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12px;display:none;max-width:280px;z-index:5}
+#tip b{display:block}
+#tip span{color:var(--muted);font-family:var(--mono);font-size:11px}
+
+/* lists */
+.scrollpane{flex:1;overflow-y:auto;padding:18px 22px}
+.toolrow{display:flex;gap:10px;align-items:center;padding:12px 22px;border-bottom:1px solid var(--line)}
+.toolrow .note{font-size:12px;color:var(--muted)}
+.gapcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.gapline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gapline .nm{font-weight:600}
+.gapline .bridge{color:var(--gap);font-family:var(--mono);letter-spacing:.06em;flex:none}
+.cdot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+.gmeta{display:flex;gap:14px;margin-top:8px;font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.gmeta .inf{color:var(--gap)}
+.q{margin-top:10px;border-left:3px solid var(--amber);padding:8px 12px;background:var(--panel2);border-radius:0 6px 6px 0;font-size:13.5px;line-height:1.7}
+.q.err{border-left-color:var(--gap);color:var(--muted)}
+.gapcard .actions{margin-top:10px}
+.krow{display:grid;grid-template-columns:26px 1fr 90px 60px;gap:10px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--panel2)}
+.krow .rank{font-family:var(--mono);color:var(--muted);font-size:12px}
+.krow .barwrap{position:relative;background:var(--panel2);border-radius:4px;height:18px;overflow:hidden}
+.krow .bar{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#8A6420,var(--amber));border-radius:4px}
+.krow .bval{font-family:var(--mono);font-size:12px;text-align:right}
+.krow .deg{font-family:var(--mono);font-size:12px;color:var(--muted);text-align:right}
+.krow .nm{display:flex;align-items:center;gap:8px;min-width:0}
+.krow .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{color:var(--muted);padding:40px;text-align:center;line-height:2}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--amber);border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+
+<aside id="side">
+  <div>
+    <div id="brandEyebrow">VAULT GAP MAP</div>
+    <div id="brand">盲点マップ<span class="dot">.</span></div>
+  </div>
+
+  <div>
+    <div class="sec">OBSIDIAN VAULT</div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+      <input type="text" id="vaultPath" placeholder="C:\Users\you\Documents\vault" spellcheck="false">
+      <button class="primary" id="btnLoad">読み込んで分析</button>
+      <div id="loadMsg"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="sec">統計</div>
+    <div id="stats" style="margin-top:8px">
+      <div class="stat"><b id="stNotes">–</b><span>ノート</span></div>
+      <div class="stat"><b id="stLinks">–</b><span>リンク</span></div>
+      <div class="stat"><b id="stComms">–</b><span>コミュニティ</span></div>
+      <div class="stat"><b id="stGhosts">–</b><span>未作成ノート</span></div>
+      <div class="stat"><b id="stIso">–</b><span>孤立ノート</span></div>
+      <div class="stat"><b id="stGaps">–</b><span>検出ギャップ</span></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="sec">コミュニティ</div>
+    <div id="legend" style="margin-top:8px"><div style="font-size:12px;color:var(--muted)">Vault を読み込むと表示されます</div></div>
+  </div>
+</aside>
+
+<main id="main">
+  <div id="tabs">
+    <div class="tab active" data-tab="graph">グラフ</div>
+    <div class="tab" data-tab="gaps">盲点</div>
+    <div class="tab" data-tab="keystones">要石</div>
+  </div>
+
+  <div class="panel active" id="panel-graph">
+    <div id="graphBar">
+      <label><input type="checkbox" id="chkGaps" checked> 盲点を表示（赤破線）</label>
+      <label><input type="checkbox" id="chkGhost" checked> 未作成ノートを表示</label>
+      <label><input type="checkbox" id="chkLabels" checked> ラベル</label>
+      <span style="margin-left:auto">ドラッグ: 移動 / ホイール: ズーム / ホバー: 詳細</span>
+    </div>
+    <canvas id="cv"></canvas>
+    <div id="tip"></div>
+  </div>
+
+  <div class="panel" id="panel-gaps">
+    <div class="toolrow">
+      <button class="primary" id="btnGaps">ギャップを分析</button>
+      <button id="btnBulkQ" disabled>上位5件の問いを生成</button>
+      <span class="note" id="gapNote">「意味的には近いのに、まだつながっていない」ノートのペアを探します（初回は全ノートの埋め込み計算に時間がかかります）</span>
+    </div>
+    <div class="scrollpane" id="gapList"><div class="empty">まだ分析していません。<br>「ギャップを分析」を押すと、あなたの Vault の盲点が一覧になります。</div></div>
+  </div>
+
+  <div class="panel" id="panel-keystones">
+    <div class="toolrow"><span class="note">媒介中心性の高いノート＝複数テーマを橋渡しする「要石」。ここを深めると全体が底上げされます。</span></div>
+    <div class="scrollpane" id="ksList"><div class="empty">Vault を読み込むと表示されます</div></div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const PALETTE = ['#5B8DEF','#4FC1A6','#B58CF6','#EF6F9A','#E8B34B','#57B8E0','#94C356','#E58A5B','#7D8FF0','#C67ACD'];
+const colorOf = c => (c == null || c < 0) ? '#5A6480' : PALETTE[c % PALETTE.length];
+
+let graph = null;          // {nodes, edges, communities}
+let gaps = [];             // note_pair のみ描画対象
+let nodeIdx = {};          // name -> node
+let hiddenComms = new Set();
+let view = {x:0, y:0, k:1};
+let dashOffset = 0;
+
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+}
+const post = (p, body) => api(p, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+
+/* ---------- タブ ---------- */
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  $('panel-' + t.dataset.tab).classList.add('active');
+  if (t.dataset.tab === 'graph') fitView();
+}));
+
+/* ---------- Vault 読み込み ---------- */
+$('btnLoad').addEventListener('click', loadVault);
+$('vaultPath').addEventListener('keydown', e => { if (e.key === 'Enter') loadVault(); });
+
+async function loadVault(){
+  const path = $('vaultPath').value.trim();
+  const msg = $('loadMsg');
+  if (!path){ msg.className = 'err'; msg.textContent = 'Vault のパスを入力してください'; return; }
+  msg.className = ''; msg.innerHTML = '<span class="spin"></span>読み込み中…（ノート数によっては数十秒かかります）';
+  $('btnLoad').disabled = true;
+  try {
+    const r = await post('/api/vault/load', {path});
+    graph = r.graph;
+    gaps = [];
+    hiddenComms = new Set();
+    nodeIdx = Object.fromEntries(graph.nodes.map(n => [n.name, n]));
+    renderStats(r.stats);
+    renderLegend();
+    renderKeystones();
+    fitView();
+    msg.textContent = `読み込み完了: ${r.stats.notes} ノート / ${r.stats.links} リンク`;
+    $('stGaps').textContent = '–';
+    $('gapList').innerHTML = '<div class="empty">まだ分析していません。<br>「ギャップを分析」を押すと、あなたの Vault の盲点が一覧になります。</div>';
+    $('btnBulkQ').disabled = true;
+  } catch(e){
+    msg.className = 'err'; msg.textContent = e.message;
+  } finally {
+    $('btnLoad').disabled = false;
+  }
+}
+
+function renderStats(s){
+  $('stNotes').textContent = s.notes;
+  $('stLinks').textContent = s.links;
+  $('stComms').textContent = s.communities;
+  $('stGhosts').textContent = s.ghosts;
+  $('stIso').textContent = s.isolated;
+}
+
+function renderLegend(){
+  const el = $('legend');
+  el.innerHTML = '';
+  graph.communities.slice(0, 14).forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'lg';
+    d.innerHTML = `<i style="background:${colorOf(c.id)}"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.label)}</span><small>${c.size}</small>`;
+    d.title = 'クリックで表示/非表示';
+    d.addEventListener('click', () => {
+      if (hiddenComms.has(c.id)) hiddenComms.delete(c.id); else hiddenComms.add(c.id);
+      d.classList.toggle('dim', hiddenComms.has(c.id));
+    });
+    el.appendChild(d);
+  });
+  if (graph.communities.length > 14){
+    const d = document.createElement('div');
+    d.style.cssText = 'font-size:11px;color:var(--muted)';
+    d.textContent = `他 ${graph.communities.length - 14} コミュニティ`;
+    el.appendChild(d);
+  }
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- グラフ描画（サーバー計算レイアウト + パン/ズーム）---------- */
+const cv = $('cv'), ctx = cv.getContext('2d');
+let hovered = null;
+
+function fitView(){
+  if (!graph) return draw();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const W = cv.clientWidth || 800, H = cv.clientHeight || 600;
+    cv.width = W; cv.height = H;
+    // レイアウト座標（およそ [-1,1]）を画面にフィット
+    const xs = graph.nodes.map(n => n.x), ys = graph.nodes.map(n => n.y);
+    const mnx = Math.min(...xs), mxx = Math.max(...xs), mny = Math.min(...ys), mxy = Math.max(...ys);
+    const spanX = (mxx - mnx) || 1, spanY = (mxy - mny) || 1;
+    const k = 0.86 * Math.min(W / spanX, H / spanY);
+    view = { k, x: W/2 - (mnx + spanX/2) * k, y: H/2 - (mny + spanY/2) * k };
+    draw();
+  }));
+}
+
+const sx = n => n.x * view.k + view.x;
+const sy = n => n.y * view.k + view.y;
+const visible = n => !hiddenComms.has(n.community) && ($('chkGhost').checked || n.exists);
+
+function radius(n){ return 3 + n.bc_norm * 11 + Math.min(n.degree, 12) * 0.35; }
+
+function draw(){
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+  ctx.clearRect(0, 0, W, H);
+  if (!graph){
+    ctx.fillStyle = '#8E97B3'; ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('左のサイドバーから Obsidian Vault を読み込んでください', W/2, H/2);
+    return;
+  }
+
+  // エッジ
+  ctx.lineWidth = 1;
+  for (const e of graph.edges){
+    const a = nodeIdx[e.source], b = nodeIdx[e.target];
+    if (!a || !b || !visible(a) || !visible(b)) continue;
+    ctx.strokeStyle = 'rgba(120,140,190,' + Math.min(0.10 + e.weight * 0.05, 0.4) + ')';
+    ctx.beginPath(); ctx.moveTo(sx(a), sy(a)); ctx.lineTo(sx(b), sy(b)); ctx.stroke();
+  }
+
+  // 盲点（署名要素: 赤破線のマーチングアンツ）
+  if ($('chkGaps').checked && gaps.length){
+    ctx.save();
+    ctx.strokeStyle = '#FF5D52';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 5]);
+    ctx.lineDashOffset = -dashOffset;
+    for (const g of gaps){
+      if (g.type !== 'note_pair') continue;
+      const a = nodeIdx[g.a], b = nodeIdx[g.b];
+      if (!a || !b || !visible(a) || !visible(b)) continue;
+      ctx.globalAlpha = 0.35 + g.similarity * 0.5;
+      ctx.beginPath(); ctx.moveTo(sx(a), sy(a)); ctx.lineTo(sx(b), sy(b)); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ノード
+  for (const n of graph.nodes){
+    if (!visible(n)) continue;
+    const x = sx(n), y = sy(n), r = radius(n);
+    if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+    // 要石ハロー
+    if (n.bc_norm > 0.45){
+      ctx.strokeStyle = 'rgba(240,179,74,0.55)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (n.exists){
+      ctx.fillStyle = colorOf(n.community); ctx.fill();
+    } else {
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = colorOf(n.community); ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (n === hovered){
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  // ラベル（要石 or ズーム時）
+  if ($('chkLabels').checked){
+    ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(232,237,248,0.85)';
+    const showAll = view.k > 340;
+    for (const n of graph.nodes){
+      if (!visible(n)) continue;
+      if (!showAll && n.bc_norm < 0.3 && n.degree < 8) continue;
+      const x = sx(n), y = sy(n);
+      if (x < 0 || y < 0 || x > W || y > H) continue;
+      ctx.fillText(n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name, x, y - radius(n) - 5);
+    }
+  }
+}
+
+// マーチングアンツ用の低頻度アニメーション（盲点表示中のみ）
+(function animate(){
+  if ($('chkGaps') && $('chkGaps').checked && gaps.length && graph){
+    dashOffset = (dashOffset + 0.35) % 11;
+    draw();
+  }
+  requestAnimationFrame(animate);
+})();
+
+/* パン・ズーム・ホバー */
+let dragging = false, lx = 0, ly = 0;
+cv.addEventListener('mousedown', e => { dragging = true; lx = e.clientX; ly = e.clientY; cv.style.cursor = 'grabbing'; });
+window.addEventListener('mouseup', () => { dragging = false; cv.style.cursor = 'grab'; });
+window.addEventListener('mousemove', e => {
+  if (dragging){
+    view.x += e.clientX - lx; view.y += e.clientY - ly;
+    lx = e.clientX; ly = e.clientY; draw(); return;
+  }
+});
+cv.addEventListener('mousemove', e => {
+  if (!graph || dragging) return;
+  const rect = cv.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  let best = null, bd = 14;
+  for (const n of graph.nodes){
+    if (!visible(n)) continue;
+    const d = Math.hypot(sx(n) - mx, sy(n) - my) - radius(n);
+    if (d < bd){ bd = d; best = n; }
+  }
+  if (best !== hovered){ hovered = best; draw(); }
+  const tip = $('tip');
+  if (best){
+    tip.style.display = 'block';
+    tip.style.left = (e.clientX - rect.left + 14) + 'px';
+    tip.style.top = (e.clientY - rect.top + 14) + 'px';
+    const comm = graph.communities[best.community];
+    tip.innerHTML = `<b>${esc(best.name)}${best.exists ? '' : '（未作成）'}</b>` +
+      `<span>媒介中心性 ${best.betweenness.toFixed(4)} / 次数 ${best.degree}<br>` +
+      `${comm ? esc(comm.label) : ''}</span>`;
+  } else tip.style.display = 'none';
+});
+cv.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; hovered = null; draw(); });
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const rect = cv.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const f = e.deltaY < 0 ? 1.15 : 1/1.15;
+  view.x = mx - (mx - view.x) * f;
+  view.y = my - (my - view.y) * f;
+  view.k *= f;
+  draw();
+}, {passive: false});
+['chkGaps','chkGhost','chkLabels'].forEach(id => $(id).addEventListener('change', draw));
+new ResizeObserver(() => draw()).observe(cv);
+
+/* ---------- 盲点 ---------- */
+$('btnGaps').addEventListener('click', analyzeGaps);
+async function analyzeGaps(){
+  if (!graph){ $('gapNote').textContent = '先に Vault を読み込んでください'; return; }
+  $('btnGaps').disabled = true;
+  $('gapNote').innerHTML = '<span class="spin"></span>埋め込みを計算してギャップを探索中…（初回はノート数×数秒かかることがあります）';
+  try {
+    const r = await post('/api/gaps', {top_k: 0});
+    gaps = r.gaps || [];
+    $('stGaps').textContent = gaps.filter(g => g.type === 'note_pair').length || gaps.length;
+    $('gapNote').textContent = r.note || (r.method === 'embedding'
+      ? '意味的に近いのに構造的に離れているペアをスコア順に表示しています'
+      : '');
+    renderGaps(r.method);
+    $('btnBulkQ').disabled = !gaps.some(g => g.type === 'note_pair');
+    draw();
+  } catch(e){
+    $('gapNote').textContent = 'エラー: ' + e.message;
+  } finally {
+    $('btnGaps').disabled = false;
+  }
+}
+
+function commChip(id){
+  const c = graph.communities[id];
+  return `<span class="cdot" style="background:${colorOf(id)}" title="${c ? esc(c.label) : ''}"></span>`;
+}
+
+function renderGaps(method){
+  const el = $('gapList');
+  el.innerHTML = '';
+  if (!gaps.length){
+    el.innerHTML = '<div class="empty">ギャップは検出されませんでした。<br>ノート同士が十分つながっているか、埋め込み対象のノートが少ない可能性があります。</div>';
+    return;
+  }
+  gaps.forEach((g, i) => {
+    const card = document.createElement('div');
+    card.className = 'gapcard';
+    if (g.type === 'note_pair'){
+      const dist = g.graph_distance == null ? '<span class="inf">∞（非連結）</span>' : `距離 ${g.graph_distance}`;
+      card.innerHTML =
+        `<div class="gapline">${commChip(g.community_a)}<span class="nm">${esc(g.a)}</span>` +
+        `<span class="bridge">- - - -</span>` +
+        `<span class="nm">${esc(g.b)}</span>${commChip(g.community_b)}</div>` +
+        `<div class="gmeta"><span>意味類似 ${(g.similarity * 100).toFixed(1)}%</span><span>${dist}</span><span>#${i + 1}</span></div>` +
+        `<div class="actions"><button data-a="${esc(g.a)}" data-b="${esc(g.b)}" class="qbtn">この盲点への問いを生成</button> <button data-a="${esc(g.a)}" data-b="${esc(g.b)}" class="bbtn">つなぐノートを作成</button></div>` +
+        `<div class="qslot"></div>`;
+    } else {
+      card.innerHTML =
+        `<div class="gapline">${commChip(g.community_a)}<span class="nm">${esc(g.a)}</span>` +
+        `<span class="bridge">- - - -</span>` +
+        `<span class="nm">${esc(g.b)}</span>${commChip(g.community_b)}</div>` +
+        `<div class="gmeta"><span>コミュニティ間ブリッジ ${g.bridges} 本</span><span>密度 ${g.density}</span></div>`;
+    }
+    el.appendChild(card);
+  });
+  el.querySelectorAll('.qbtn').forEach(b => b.addEventListener('click', () => genQuestion(b)));
+  el.querySelectorAll('.bbtn').forEach(b => b.addEventListener('click', () => genBridge(b)));
+}
+
+async function genBridge(btn){
+  const a = btn.dataset.a, b = btn.dataset.b;
+  const slot = btn.closest('.gapcard').querySelector('.qslot');
+  btn.disabled = true;
+  slot.innerHTML = '<div class="q"><span class="spin"></span>つなぐノートを生成中…</div>';
+  try {
+    const r = await post('/api/bridge_note', {a, b});
+    slot.innerHTML = `<div class="q">Vault に保存しました: <b>${esc(r.file)}</b>` +
+      (r.llm ? '' : '（Ollama 未接続のためテンプレートで作成）') +
+      `<br>Obsidian で開いて肉付けし、「読み込んで分析」を再実行するとグラフに反映されます。</div>`;
+  } catch(e){
+    slot.innerHTML = `<div class="q err">生成失敗: ${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function genQuestion(btn){
+  const a = btn.dataset.a, b = btn.dataset.b;
+  const slot = btn.closest('.gapcard').querySelector('.qslot');
+  btn.disabled = true;
+  slot.innerHTML = '<div class="q"><span class="spin"></span>問いを生成中…</div>';
+  try {
+    const r = await post('/api/questions', {pairs: [[a, b]]});
+    const res = r.results[0];
+    slot.innerHTML = res.question
+      ? `<div class="q">${esc(res.question)}</div>`
+      : `<div class="q err">生成失敗: ${esc(res.error || '不明なエラー')}</div>`;
+  } catch(e){
+    slot.innerHTML = `<div class="q err">生成失敗: ${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('btnBulkQ').addEventListener('click', async () => {
+  const pairs = gaps.filter(g => g.type === 'note_pair').slice(0, 5).map(g => [g.a, g.b]);
+  if (!pairs.length) return;
+  $('btnBulkQ').disabled = true;
+  const cards = [...document.querySelectorAll('#gapList .gapcard')].slice(0, pairs.length);
+  cards.forEach(c => { const s = c.querySelector('.qslot'); if (s) s.innerHTML = '<div class="q"><span class="spin"></span>生成中…</div>'; });
+  try {
+    const r = await post('/api/questions', {pairs});
+    r.results.forEach((res, i) => {
+      const slot = cards[i] && cards[i].querySelector('.qslot');
+      if (!slot) return;
+      slot.innerHTML = res.question
+        ? `<div class="q">${esc(res.question)}</div>`
+        : `<div class="q err">生成失敗: ${esc(res.error || '')}</div>`;
+    });
+  } catch(e){
+    $('gapNote').textContent = 'エラー: ' + e.message;
+  } finally {
+    $('btnBulkQ').disabled = false;
+  }
+});
+
+/* ---------- 要石 ---------- */
+async function renderKeystones(){
+  try {
+    const r = await api('/api/keystones');
+    const el = $('ksList');
+    el.innerHTML = '';
+    if (!r.keystones.length){ el.innerHTML = '<div class="empty">データがありません</div>'; return; }
+    r.keystones.forEach((k, i) => {
+      const row = document.createElement('div');
+      row.className = 'krow';
+      row.innerHTML =
+        `<div class="rank">${String(i + 1).padStart(2, '0')}</div>` +
+        `<div class="nm">${commChip(k.community)}<span title="${esc(k.name)}">${esc(k.name)}</span></div>` +
+        `<div class="barwrap"><div class="bar" style="width:${Math.max(k.bar * 100, 2)}%"></div></div>` +
+        `<div class="bval">${k.betweenness.toFixed(4)}</div>`;
+      el.appendChild(row);
+    });
+  } catch(e){ /* Vault 未読込 */ }
+}
+
+/* ---------- 初期化 ---------- */
+(async () => {
+  try {
+    const h = await api('/api/health');
+    if (h.default_vault) $('vaultPath').value = h.default_vault;
+    if (!h.ollama){
+      $('loadMsg').textContent = 'Ollama 未接続: 構造分析は動きますが、意味的ギャップ検出と問いの生成には Ollama が必要です';
+    }
+  } catch(e){}
+})();
+</script>
+</body>
+</html>
